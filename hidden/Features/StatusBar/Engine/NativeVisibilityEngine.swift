@@ -6,6 +6,7 @@
 //
 
 import AppKit
+import CoreAudio
 
 // macOS 27 hiding for the direct (non-App Store) build. Instead of inflating the
 // separator, which macOS 27 ejects from the layout once it is too wide (#360),
@@ -41,6 +42,9 @@ final class NativeVisibilityEngine: MenuBarEngine {
     private let ownBundleIdentifier: String?
     private let itemFrame: (NSStatusItem) -> CGRect?
     private let isLTR: () -> Bool
+    private let allowsActivation: () -> Bool
+    let supportsAlwaysHiddenSection: Bool
+    var accessibilityAuthorized: Bool { inventory.isAuthorized }
 
     private let expandedLength: CGFloat = 20
 
@@ -62,13 +66,17 @@ final class NativeVisibilityEngine: MenuBarEngine {
          visibility: NativeVisibilityProviding = NativeVisibilityBridge(),
          ownBundleIdentifier: String? = Bundle.main.bundleIdentifier,
          itemFrame: @escaping (NSStatusItem) -> CGRect? = { $0.button?.window?.frame },
-         isLTR: @escaping () -> Bool = { Constant.isUsingLTRLanguage }) {
+         isLTR: @escaping () -> Bool = { Constant.isUsingLTRLanguage },
+         allowsActivation: @escaping () -> Bool = { true },
+         supportsAlwaysHiddenSection: Bool = true) {
         self.items = items
         self.inventory = inventory
         self.visibility = visibility
         self.ownBundleIdentifier = ownBundleIdentifier
         self.itemFrame = itemFrame
         self.isLTR = isLTR
+        self.allowsActivation = allowsActivation
+        self.supportsAlwaysHiddenSection = supportsAlwaysHiddenSection
         setSeparatorsVisible(true)
         recordDiagnostic()
     }
@@ -80,11 +88,15 @@ final class NativeVisibilityEngine: MenuBarEngine {
         case .calibrating:
             // The activation in flight answers the request that started it.
             return
-        case .expanded, .unavailable:
+        case .expanded, .unavailable, .reservationRequested:
             break
         }
         setSeparatorsVisible(true)
 
+        guard allowsActivation() else {
+            logUnavailableOnce("audio input is active or its state cannot be read")
+            return completion(.unavailable)
+        }
         guard visibility.isAvailable else {
             logUnavailableOnce("the native menu-bar visibility API is not available in this build or on this macOS")
             state = .unavailable
@@ -126,6 +138,7 @@ final class NativeVisibilityEngine: MenuBarEngine {
     }
 
     func updateAlwaysHiddenSection(enabled: Bool, separatorHidden: Bool) {
+        guard supportsAlwaysHiddenSection else { return }
         alwaysHiddenEnabled = enabled
         alwaysHiddenSeparatorHidden = separatorHidden
         if state != .collapsed {
@@ -190,6 +203,11 @@ final class NativeVisibilityEngine: MenuBarEngine {
     // Activates the new restriction before dropping the old one, so switching
     // between collapsed and expanded never flashes the whole bar visible.
     private func activate(allowing bundles: [String], completion: @escaping (Bool) -> Void) {
+        guard allowsActivation() else {
+            releaseAssertion()
+            completion(false)
+            return
+        }
         generation += 1
         let generation = self.generation
         // These owners are deliberately excluded from section classification.
@@ -206,6 +224,12 @@ final class NativeVisibilityEngine: MenuBarEngine {
             }
             switch result {
             case .success(let newAssertion):
+                guard self.allowsActivation() else {
+                    newAssertion.invalidate()
+                    self.releaseAssertion()
+                    completion(false)
+                    return
+                }
                 let old = self.assertion
                 self.assertion = newAssertion
                 old?.invalidate()
@@ -268,5 +292,36 @@ final class NativeVisibilityEngine: MenuBarEngine {
         lastUnavailableReason = reason
         recordDiagnostic(reason: reason)
         NSLog("NativeVisibility: hiding unavailable: \(reason)")
+    }
+}
+
+
+// Read input-stream activity only. This never opens an audio stream or
+// requests microphone access. Unreadable activity is treated as active.
+enum DirectHidingAudioSafety {
+    static func canHide() -> Bool {
+        var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyProcessObjectList,
+                                                 mScope: kAudioObjectPropertyScopeGlobal,
+                                                 mElement: kAudioObjectPropertyElementMain)
+        let system = AudioObjectID(kAudioObjectSystemObject)
+        var size: UInt32 = 0
+        let stride = UInt32(MemoryLayout<AudioObjectID>.stride)
+        guard AudioObjectGetPropertyDataSize(system, &address, 0, nil, &size) == noErr,
+              size % stride == 0 else { return false }
+        if size == 0 { return true }
+        let originalSize = size
+        var processes = [AudioObjectID](repeating: 0, count: Int(size / stride))
+        let result = processes.withUnsafeMutableBytes { buffer in
+            AudioObjectGetPropertyData(system, &address, 0, nil, &size, buffer.baseAddress!)
+        }
+        guard result == noErr, size <= originalSize, size % stride == 0 else { return false }
+        address.mSelector = kAudioProcessPropertyIsRunningInput
+        for process in processes.prefix(Int(size / stride)) {
+            var running: UInt32 = 0
+            var runningSize = UInt32(MemoryLayout<UInt32>.size)
+            guard AudioObjectGetPropertyData(process, &address, 0, nil, &runningSize, &running) == noErr,
+                  runningSize == MemoryLayout<UInt32>.size, running == 0 else { return false }
+        }
+        return true
     }
 }

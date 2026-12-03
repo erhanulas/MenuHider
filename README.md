@@ -6,16 +6,13 @@ macOS menü çubuğunu düzenleyen, Türkçe arayüzlü açık kaynaklı uygulam
 
 ## İndir ve kullan
 
-[Son sürümü indir](https://github.com/erhanulas/MenuHider/releases/latest). ZIP dosyasını açıp **MenuHider.app** uygulamasını **Uygulamalar** klasörüne taşıyın. macOS 13 ve üzeri, Apple Silicon ve Intel desteklenir.
+[GitHub sürümleri](https://github.com/erhanulas/MenuHider/releases). `.pkg` dosyasını açarak kurabilir veya ZIP dosyasını açıp **MenuHider.app** uygulamasını **Uygulamalar** klasörüne taşıyabilirsiniz. macOS 13 ve üzeri, Apple Silicon ve Intel desteklenir. İmzalama ve noter onayı bilgisi sürüm notlarında yer alır.
 
-Bu ilk dağıtım ad hoc imzalıdır; Apple Developer ID ile imzalanmış veya noter onaylı değildir. macOS ilk açılışta çalıştırmayı engelleyebilir. Kurumsal dağıtım için Developer ID imzalama ve noter onayı gerekir.
+- Simgeleri göstermek veya gizlemek için menü çubuğundaki oka tıklayın.
+- Düzeni değiştirmek için ⌘ tuşuna basarak simgeleri sürükleyin. Gizlemek istediğiniz simgeleri görünür sınır çizgisinin soluna taşıyın.
+- Oka sağ tıklayarak **Ayarlar**, **Otomatik Gizle** ve **Çık** seçeneklerine ulaşabilirsiniz.
 
-- Simgeleri göstermek/gizlemek için menü çubuğundaki sol oka tıklayın.
-- Simgeler açıkken sınır çizgisi görünür. ⌘ tuşunu basılı tutarak çizgiyi okun hemen soluna yerleştirin; gizlenecek simgeler çizginin solunda olmalı.
-- Gizliyken çizginin görüntüsü kaldırılır ve ok kullanılabilir kalır.
-- macOS 27'de doğrudan gizleme kullanılır; harici monitörlerde geniş boşluk bırakılmaz. **Sistem Ayarları → Gizlilik ve Güvenlik → Erişilebilirlik** bölümünde MenuHider izni gerekir. macOS sürümüne göre izin bölümü **Aygıt Denetimi ve Veri Erişimi** adıyla da görünebilir.
-- Çizgi ile ok arasındaki simgeler görünür kalır. Gizleme uygulama bazındadır; aynı uygulamanın birden fazla simgesi birlikte yönetilir. macOS sistem simgeleri görünür kalır; bazı etkinlik simgeleri sürekli görünebilir.
-- Oka sağ tıklayarak Ayarlar'a ulaşabilirsiniz.
+GitHub’dan indirilen macOS 27 sürümünde doğrudan gizleme varsayılandır. İlk gizlemede macOS izin isterse **Sistem Ayarları → Gizlilik ve Güvenlik → Aygıt Denetimi ve Veri Erişimi** bölümünde MenuHider’a izin verin. Mikrofon kullanılırken MenuHider simgeleri açık bırakır.
 
 ## Güncelleme
 
@@ -23,7 +20,7 @@ Bu ilk dağıtım ad hoc imzalıdır; Apple Developer ID ile imzalanmış veya n
 
 ## Geliştirme
 
-Xcode ve macOS 13+ gerekir. Paket bağımlılıkları Xcode tarafından indirilir.
+Xcode ve macOS 13+ gerekir. Paket bağımlılıkları Xcode tarafından indirilir. Deneysel genişlik, yerleşim ve tanı seçenekleri yalnızca Debug derlemelerinin sağ tık menüsündedir.
 
 ```sh
 xcodebuild -project 'Hidden Bar.xcodeproj' -scheme 'Hidden Bar' \

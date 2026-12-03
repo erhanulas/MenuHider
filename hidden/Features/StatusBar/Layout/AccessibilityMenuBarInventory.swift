@@ -47,6 +47,25 @@ final class AccessibilityMenuBarInventory: MenuBarInventoryProviding {
         }
     }
 
+    static func applicationMenuFrames(pid: pid_t, completion: @escaping ([CGRect]) -> Void) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            let app = AXUIElementCreateApplication(pid)
+            AXUIElementSetMessagingTimeout(app, messagingTimeout)
+            var menu: CFTypeRef?
+            var children: CFTypeRef?
+            var frames: [CGRect] = []
+            if AXUIElementCopyAttributeValue(app, kAXMenuBarAttribute as CFString, &menu) == .success,
+               let menu, CFGetTypeID(menu) == AXUIElementGetTypeID(),
+               AXUIElementCopyAttributeValue(menu as! AXUIElement, kAXChildrenAttribute as CFString, &children) == .success,
+               let children = children as? [AXUIElement] {
+                let measured = children.compactMap { frame(of: $0) }
+                if measured.count == children.count { frames = measured }
+            }
+            let measuredFrames = frames
+            DispatchQueue.main.async { completion(measuredFrames) }
+        }
+    }
+
     private static func statusItems(of apps: [(pid: pid_t, bundleIdentifier: String?)]) -> [MenuBarInventoryItem] {
         var items: [MenuBarInventoryItem] = []
         for app in apps {

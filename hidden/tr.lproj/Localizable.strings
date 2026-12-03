@@ -12,3 +12,27 @@
 "Tutorial text" = "Simgeleri düzenlemek için ⌘ tuşunu basılı tutarak sürükleyin.\nGizlemek istediğiniz simgeleri okun soluna yerleştirin.\nSimgeleri gizlemek veya yeniden göstermek için oka tıklayın.\nAyarları açmak için oka sağ tıklayın.";
 "Move icons to hide to the left of this line using ⌘." = "⌘ tuşunu basılı tutarak gizlenecek simgeleri bu çizginin soluna taşıyın.";
 "Check for Updates…" = "Güncellemeleri Kontrol Et…";
+
+"Copy Menu Bar Diagnostics" = "Menü Çubuğu Tanı Bilgilerini Kopyala";
+
+"Hiding Area" = "Gizleme alanı";
+"Hiding Area (%ld pt)" = "Gizleme alanı (%ld pt)";
+"Hide More Icons" = "Daha fazla simge gizle";
+"Reduce Empty Space" = "Boşluğu azalt";
+"Use Compact Width" = "Kompakt alanı kullan";
+"Use Adaptive Width" = "Ekrana göre otomatik ayarla";
+
+"Enable Menu Bar Measurement" = "Menü çubuğu ölçümünü etkinleştir";
+
+"Place Second Hiding Boundary" = "İkinci ayırıcıyı yerleştir";
+"Use One Hiding Boundary" = "Tek ayırıcı kullan";
+"Second Hiding Boundary" = "İkinci ayırıcı";
+"Position the Second Hiding Boundary" = "İkinci ayırıcıyı yerleştirin";
+"Drag the second boundary between the line and the arrow with ⌘." = "⌘ tuşuna basılı tutarak ② simgesini çizginin ve okun arasına sürükleyin. Sonra MenuHider okuna tıklayın.";
+
+"Save Hiding Boundaries" = "Ayırıcı yerleşimini kaydet";
+
+"Use Direct Hiding (Experimental)" = "Doğrudan gizleme (deneysel)";
+"Use System Overflow" = "Sistem taşmasını kullan";
+
+"Auto Hide Menu Bar Items" = "Otomatik Gizle";

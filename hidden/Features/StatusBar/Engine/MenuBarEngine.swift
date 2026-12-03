@@ -41,11 +41,13 @@ enum MenuBarEngineState {
     case expanded
     case calibrating
     case collapsed
+    case reservationRequested
     case unavailable
 }
 
 enum CollapseResult {
     case collapsed
+    case reservationRequested
     case unavailable
 }
 

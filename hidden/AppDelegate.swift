@@ -15,7 +15,7 @@ import ServiceManagement
 
 class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     
-    var statusBarController = StatusBarController()
+    lazy var statusBarController = StatusBarController()
 
     // Sparkle owns downloading, EdDSA verification, installation and relaunch.
     // Keep the controller alive for the application's entire lifetime.
@@ -33,12 +33,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     }
 
     func applicationDidFinishLaunching(_ aNotification: Notification) {
+        registerDefaultValues()
+        detectLTRLang()
+        _ = statusBarController
         updaterController.startUpdater()
         setupAutoStartApp()
-        registerDefaultValues()
         setupHotKey()
         openPreferencesIfNeeded()
-        detectLTRLang()
     }
     
     func feedURLString(for updater: SPUUpdater) -> String? {

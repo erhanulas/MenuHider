@@ -173,7 +173,7 @@ final class NativeVisibilityEngineTests: XCTestCase {
         visibility = FakeVisibility()
     }
 
-    private func makeEngine() -> NativeVisibilityEngine {
+    private func makeEngine(allowsActivation: @escaping () -> Bool = { true }) -> NativeVisibilityEngine {
         let items = self.items!
         return NativeVisibilityEngine(items: items, inventory: inventory, visibility: visibility,
                                       ownBundleIdentifier: "com.dwarvesv.minimalbar",
@@ -182,7 +182,7 @@ final class NativeVisibilityEngineTests: XCTestCase {
                                           if $0 === items.toggleItem { return CGRect(x: 1500, y: 0, width: 20, height: 24) }
                                           return alwaysHiddenSeparator
                                       },
-                                      isLTR: { true })
+                                      isLTR: { true }, allowsActivation: allowsActivation)
     }
 
     func testCollapseKeepsOnlyVisibleAppsAndSystemItems() {
@@ -299,6 +299,30 @@ final class NativeVisibilityEngineTests: XCTestCase {
         inventory.isAuthorized = true
         engine.collapse { results.append($0) }
         XCTAssertEqual(visibility.requests.count, 1, "works once the permission is granted")
+    }
+
+    func testDirectHidingRefusesActivationWhenAudioInputIsActive() {
+        let engine = makeEngine(allowsActivation: { false })
+        var result: CollapseResult?
+        engine.collapse { result = $0 }
+
+        XCTAssertEqual(result, .unavailable)
+        XCTAssertTrue(visibility.requests.isEmpty)
+        XCTAssertEqual(inventory.snapshots, 0)
+    }
+
+    func testDirectHidingInvalidatesAssertionIfInputStartsDuringActivation() {
+        var canHide = true
+        let engine = makeEngine(allowsActivation: { canHide })
+        var result: CollapseResult?
+        engine.collapse { result = $0 }
+        XCTAssertEqual(visibility.requests.count, 1)
+
+        canHide = false
+        let assertion = visibility.succeed(0)
+        XCTAssertTrue(assertion.isInvalidated)
+        XCTAssertEqual(engine.state, .expanded)
+        XCTAssertEqual(result, .unavailable)
     }
 
     func testActivationFailureReportsUnavailable() {
@@ -419,29 +443,124 @@ private final class OverflowScheduler {
 }
 
 final class SystemOverflowEngineTests: XCTestCase {
-    func testPreferredReservationIsBoundedAndRetargetsWithoutExpanding() {
-        XCTAssertEqual(SystemOverflowEngine.reservationLength(screenWidths: [1920], preferredLength: 320), 320)
-        XCTAssertEqual(SystemOverflowEngine.reservationLength(screenWidths: [1280], preferredLength: 900), 576)
-        XCTAssertEqual(SystemOverflowEngine.reservationLength(screenWidths: [1920], preferredLength: 1), 40)
+    func testReservationFractionRetargetsWhenLogicalDisplayWidthChanges() {
+        XCTAssertEqual(SystemOverflowEngine.reservationLength(screenWidths: [1920], fraction: 0.5), 448)
+        XCTAssertEqual(SystemOverflowEngine.reservationLength(screenWidths: [2560], fraction: 0.5), 608)
+        XCTAssertEqual(SystemOverflowEngine.reservationLength(screenWidths: [2560], fraction: 2), 1216)
+        XCTAssertEqual(SystemOverflowEngine.reservationLength(screenWidths: [2560], fraction: .nan), 1216)
+
         let items = FakeItems()
         let scheduler = OverflowScheduler()
-        var preferred: CGFloat = 320
-        let engine = SystemOverflowEngine(items: items, screenWidths: { [1920] }, preferredLength: { preferred }, schedule: scheduler.schedule)
-        var completions = 0
-        engine.collapse { _ in completions += 1 }
-        preferred = 240
-        engine.invalidateLayout()
-        XCTAssertEqual(items.separatorItem.length, 240)
+        var widths: [CGFloat] = [2056, 1920]
+        let engine = SystemOverflowEngine(items: items, screenWidths: { widths },
+                                          preferredFraction: { 0.5 }, schedule: scheduler.schedule)
+        var results: [CollapseResult] = []
+        engine.collapse { results.append($0) }
         scheduler.drain()
-        XCTAssertEqual(completions, 1)
-        XCTAssertEqual(engine.state, .collapsed)
+        XCTAssertEqual(items.separatorItem.length, 448)
+
+        widths = [2560]
+        engine.invalidateLayout()
+        XCTAssertEqual(items.separatorItem.length, 608)
+        XCTAssertEqual(engine.state, .reservationRequested)
+        scheduler.drain()
+        XCTAssertEqual(results, [.reservationRequested])
     }
 
-    func testReservationFitsNarrowestDisplayAndRejectsUnknownGeometry() {
+    func testAdaptiveReservationUsesLogicalDisplayWidths() {
         XCTAssertEqual(SystemOverflowEngine.reservationLength(screenWidths: [1920, 1280]), 576)
+        XCTAssertEqual(SystemOverflowEngine.reservationLength(screenWidths: [2056, 1920]), 896)
+        XCTAssertEqual(SystemOverflowEngine.reservationLength(screenWidths: [2560]), 1216)
         XCTAssertNil(SystemOverflowEngine.reservationLength(screenWidths: []))
         XCTAssertNil(SystemOverflowEngine.reservationLength(screenWidths: [.nan, .infinity, 0]))
         XCTAssertNil(SystemOverflowEngine.reservationLength(screenWidths: [100]))
+    }
+
+    func testMeasuredGapUsesMenuAndArrowEdgesInBothDirections() {
+        let arrow = CGRect(x: 2140, y: 0, width: 36, height: 30)
+        let menus = [CGRect(x: 40, y: 0, width: 40, height: 30),
+                     CGRect(x: 480, y: 0, width: 60, height: 30)]
+        XCTAssertEqual(SystemOverflowEngine.measuredReservationLimit(menuFrames: menus, arrow: arrow,
+                                                                       isLTR: true, clearance: 15), 1585)
+        let rtlArrow = CGRect(x: 384, y: 0, width: 36, height: 30)
+        let rtlMenus = [CGRect(x: 2020, y: 0, width: 60, height: 30)]
+        XCTAssertEqual(SystemOverflowEngine.measuredReservationLimit(menuFrames: rtlMenus, arrow: rtlArrow,
+                                                                       isLTR: false, clearance: 15), 1585)
+        XCTAssertNil(SystemOverflowEngine.measuredReservationLimit(menuFrames: menus, arrow: .zero,
+                                                                    isLTR: true, clearance: 15))
+        XCTAssertNil(SystemOverflowEngine.measuredReservationLimit(menuFrames: [arrow], arrow: arrow,
+                                                                    isLTR: true, clearance: 15))
+    }
+
+    func testMeasuredLimitIsDiscardedWhenGeometryChanges() {
+        let items = FakeItems()
+        let scheduler = OverflowScheduler()
+        var widths: [CGFloat] = [2560]
+        let engine = SystemOverflowEngine(items: items, screenWidths: { widths }, schedule: scheduler.schedule)
+        engine.updateMeasuredReservationLimit(1585, for: widths)
+        engine.collapse { _ in }
+        scheduler.drain()
+        XCTAssertEqual(items.separatorItem.length, 1585)
+
+        widths = [2056, 1920]
+        engine.invalidateLayout()
+        XCTAssertEqual(items.separatorItem.length, 896)
+    }
+
+    func testPairedSpacersSplitMeasuredWidthAndClearOnExpand() throws {
+        let items = FakeItems()
+        let companion = try XCTUnwrap(items.alwaysHiddenItem)
+        let scheduler = OverflowScheduler()
+        let engine = SystemOverflowEngine(items: items, screenWidths: { [2560] }, schedule: scheduler.schedule)
+        engine.setCompanionSpacer(companion)
+        engine.updateMeasuredReservationLimit(1459, for: [2560])
+
+        engine.collapse { _ in }
+        scheduler.drain()
+        XCTAssertEqual(items.separatorItem.length + companion.length, 1459)
+        XCTAssertLessThanOrEqual(items.separatorItem.length, 1216)
+        XCTAssertLessThanOrEqual(companion.length, 1216)
+        XCTAssertTrue(companion.isVisible)
+        XCTAssertEqual(engine.state, .reservationRequested)
+
+        engine.expand()
+        XCTAssertEqual(items.separatorItem.length, SystemOverflowEngine.expandedLength)
+        XCTAssertFalse(companion.isVisible)
+    }
+
+    func testPairedSpacersCoverWiderDisplayWithoutLiveMeasurement() throws {
+        let items = FakeItems()
+        let companion = try XCTUnwrap(items.alwaysHiddenItem)
+        let scheduler = OverflowScheduler()
+        let engine = SystemOverflowEngine(items: items, screenWidths: { [2056, 2560] }, schedule: scheduler.schedule)
+        engine.setCompanionSpacer(companion)
+
+        engine.collapse { _ in }
+        scheduler.drain()
+
+        XCTAssertEqual(items.separatorItem.length + companion.length, 1468)
+        XCTAssertLessThanOrEqual(items.separatorItem.length, 964)
+        XCTAssertLessThanOrEqual(companion.length, 964)
+        XCTAssertTrue(companion.isVisible)
+    }
+
+    func testPairedSpacersDropSecondReservationWhenDisplayNarrows() throws {
+        let items = FakeItems()
+        let companion = try XCTUnwrap(items.alwaysHiddenItem)
+        let scheduler = OverflowScheduler()
+        var widths: [CGFloat] = [2560]
+        let engine = SystemOverflowEngine(items: items, screenWidths: { widths }, schedule: scheduler.schedule)
+        engine.setCompanionSpacer(companion)
+        engine.updateMeasuredReservationLimit(1459, for: widths)
+        engine.collapse { _ in }
+        scheduler.drain()
+        XCTAssertTrue(companion.isVisible)
+
+        widths = [1920]
+        engine.invalidateLayout()
+        scheduler.drain()
+        XCTAssertFalse(companion.isVisible)
+        XCTAssertEqual(items.separatorItem.length, 896)
     }
 
     func testInvisibleSpacerReservesSpaceWithoutRemovingTheArrow() {
@@ -459,8 +578,8 @@ final class SystemOverflowEngineTests: XCTestCase {
         XCTAssertTrue(items.toggleItem.isVisible, "the separate arrow must stay available")
         XCTAssertTrue(results.isEmpty)
         scheduler.drain()
-        XCTAssertEqual(engine.state, .collapsed)
-        XCTAssertEqual(results, [.collapsed])
+        XCTAssertEqual(engine.state, .reservationRequested)
+        XCTAssertEqual(results, [.reservationRequested])
         XCTAssertEqual(items.separatorItem.length, 896)
         engine.expand()
         XCTAssertEqual(items.separatorItem.length, SystemOverflowEngine.expandedLength)
@@ -509,8 +628,42 @@ final class SystemOverflowEngineTests: XCTestCase {
         engine.invalidateLayout()
         XCTAssertTrue(scheduler.actions.isEmpty)
         XCTAssertEqual(completions, 1)
-        XCTAssertEqual(engine.state, .collapsed)
+        XCTAssertEqual(engine.state, .reservationRequested)
         XCTAssertEqual(items.separatorItem.length, 896)
+    }
+
+    func testLayoutChangeRestoresRemovedSpacerAtTheSameWidth() {
+        let items = FakeItems()
+        let scheduler = OverflowScheduler()
+        let engine = SystemOverflowEngine(items: items, screenWidths: { [1920] }, schedule: scheduler.schedule)
+        engine.collapse { _ in }
+        scheduler.drain()
+
+        items.separatorItem.isVisible = false
+        engine.invalidateLayout()
+        XCTAssertEqual(engine.state, .reservationRequested)
+        scheduler.drain()
+
+        XCTAssertTrue(items.separatorItem.isVisible)
+        XCTAssertEqual(items.separatorItem.length, 896)
+        XCTAssertEqual(engine.state, .reservationRequested)
+    }
+
+    func testDisplayDisconnectDuringReservationRestoresBoundary() {
+        let items = FakeItems()
+        let scheduler = OverflowScheduler()
+        var widths: [CGFloat] = [1920]
+        let engine = SystemOverflowEngine(items: items, screenWidths: { widths }, schedule: scheduler.schedule)
+        var results: [CollapseResult] = []
+        engine.collapse { results.append($0) }
+
+        widths = []
+        engine.invalidateLayout()
+        scheduler.drain()
+
+        XCTAssertEqual(results, [.unavailable])
+        XCTAssertEqual(engine.state, .unavailable)
+        XCTAssertEqual(items.separatorItem.length, SystemOverflowEngine.expandedLength)
     }
 
     func testMissingGeometryLeavesDividerExpandedAndReportsUnavailable() {
@@ -533,6 +686,15 @@ final class SystemOverflowEngineTests: XCTestCase {
 }
 
 final class StatusMenuPlacementTests: XCTestCase {
+    func testPointerRequiresAVisibleMenuBarBand() {
+        let screen = NSRect(x: -1280, y: 80, width: 1280, height: 800)
+        let visible = NSRect(x: -1280, y: 80, width: 1280, height: 770)
+        let pointer = NSPoint(x: -400, y: 875)
+        XCTAssertTrue(StatusMenuPlacement.containsPointer(pointer, screen: screen, visibleFrame: visible))
+        XCTAssertFalse(StatusMenuPlacement.containsPointer(NSPoint(x: -400, y: 880), screen: screen, visibleFrame: screen))
+        XCTAssertFalse(StatusMenuPlacement.containsPointer(NSPoint(x: 1, y: 875), screen: screen, visibleFrame: visible))
+    }
+
     func testMenuOpensBelowBarEvenWhenVisibleFrameIncludesIt() {
         let frame = NSRect(x: 0, y: 0, width: 1920, height: 1080)
         let point = StatusMenuPlacement.anchor(mouse: NSPoint(x: 400, y: 1068), screen: frame,
@@ -561,18 +723,13 @@ final class StatusMenuPlacementTests: XCTestCase {
 // MARK: - Engine selection
 
 final class MenuBarEngineFactoryTests: XCTestCase {
-    func testDirectBuildUsesNativeHidingOnMacOS27WithoutReservingSpace() {
+    func testMacOS27UsesOverflowInEveryBuildToPreserveSystemControls() {
         let items = FakeItems()
         let engine = MenuBarEngineFactory.make(items: items, osMajorVersion: 27)
-        #if HIDDENBAR_NATIVE_VISIBILITY
-        XCTAssertFalse(MenuBarEngineFactory.usesSystemOverflow(on: 27))
-        XCTAssertTrue(engine is NativeVisibilityEngine)
-        XCTAssertTrue(items.separatorItem.isVisible)
-        XCTAssertEqual(items.separatorItem.length, 20, "only a fixed divider, no wide blank spacer")
-        #else
         XCTAssertTrue(MenuBarEngineFactory.usesSystemOverflow(on: 27))
         XCTAssertTrue(engine is SystemOverflowEngine)
-        #endif
+        XCTAssertTrue(items.separatorItem.isVisible)
+        XCTAssertEqual(items.separatorItem.length, SystemOverflowEngine.expandedLength)
     }
 
     func testOlderMacOSKeepsLegacyHiding() {

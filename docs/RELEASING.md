@@ -16,9 +16,19 @@ Proje dosyasındaki `MARKETING_VERSION` ve `CURRENT_PROJECT_VERSION` değerlerin
 python3 scripts/package-release.py 1.0.2 102 --notes release-notes.txt
 ```
 
-Bu komut iki mimariyi (`arm64` ve `x86_64`) derler, kod imzasını doğrular, ZIP üretir ve Anahtar Zinciri'ndeki EdDSA anahtarıyla arşivi ve appcast'i imzalar. Çıktılar `dist/v1.0.2/` altındadır. Dizin varsa üzerine yazmaz. Sadece uygulama ZIP'i, `appcast.xml` ve `SHA256SUMS.txt` yayımlanmalıdır. Kaynak ve dağıtım `LICENSE` bilgisini korur.
+Bu komut iki mimariyi (`arm64` ve `x86_64`) derler, kod imzasını doğrular, ZIP üretir ve Anahtar Zinciri'ndeki EdDSA anahtarıyla arşivi ve appcast'i imzalar. Çıktılar `dist/v1.0.2/` altındadır. Dizin varsa üzerine yazmaz. Uygulama ZIP’i, varsa `.pkg`, `appcast.xml` ve `SHA256SUMS.txt` yayımlanır. Kaynak ve dağıtım `LICENSE` bilgisini korur.
 
-Varsayılan kod imzası ad hoc'tur ve Apple noter onayı sağlamaz. Developer ID sertifikası edinildiğinde `--identity 'Developer ID Application: …'` kullanın; dağıtım arşivini imzalamadan önce noter onayı/stapling adımını da sürece ekleyin. Mevcut script noter onayı yapmaz.
+Kurucuyu da üretmek için uygulama ve kurucu sertifikalarını birlikte verin:
+
+```sh
+python3 scripts/package-release.py 1.0.4 104 --notes release-notes.txt \
+  --identity 'Developer ID Application: …' \
+  --installer-identity 'Developer ID Installer: …'
+```
+
+`--notary-profile` ile kayıtlı notarytool Anahtar Zinciri profilini verirseniz uygulama ve kurucu Apple noter hizmetine gönderilir. Noter onayı verilmediyse sürüm notlarında belirtin. Sparkle, `.pkg` yerine imzalı ZIP ve appcast dosyasını kullanır.
+
+Sparkle anahtarı yoksa `--manual-only` ile yalnızca kurucu ve ZIP üretilebilir. Bu sürümü `--latest=false` ile yayımlayın. Uygulama içi güncelleme adresi GitHub’ın `latest/download/appcast.xml` yolunu kullandığından önceki imzalı sürüm Latest olarak kalmalıdır.
 
 ## GitHub'a yayımlama
 
